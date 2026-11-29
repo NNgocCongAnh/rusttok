@@ -294,15 +294,16 @@ public class MainActivity extends Activity {
                 PackageInstaller.SessionParams params =
                     new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 int sessionId = installer.createSession(params);
-                try (PackageInstaller.Session session = installer.openSession(sessionId);
-                     InputStream in = conn.getInputStream();
-                     OutputStream out = session.openWrite("rusttok_update.apk", 0, -1)) {
-                    byte[] buf = new byte[16384];
-                    int read;
-                    while ((read = in.read(buf)) != -1) {
-                        out.write(buf, 0, read);
+                try (PackageInstaller.Session session = installer.openSession(sessionId)) {
+                    try (InputStream in = conn.getInputStream();
+                         OutputStream out = session.openWrite("rusttok_update.apk", 0, -1)) {
+                        byte[] buf = new byte[16384];
+                        int read;
+                        while ((read = in.read(buf)) != -1) {
+                            out.write(buf, 0, read);
+                        }
+                        session.fsync(out);
                     }
-                    session.fsync(out);
                     Intent intent = new Intent(ACTION_INSTALL_COMPLETE);
                     intent.setPackage(getPackageName());
                     int flags = Build.VERSION.SDK_INT >= 31
