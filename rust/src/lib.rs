@@ -29,7 +29,6 @@ const BLOCKED_PATTERNS: &[&str] = &[
     "google-analytics.com",
     "googletagmanager.com",
     "facebook.com/tr",
-    "connect.facebook.net",
 ];
 
 fn is_blocked(url: &str) -> bool {
