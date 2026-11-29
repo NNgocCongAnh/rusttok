@@ -211,14 +211,27 @@ pub extern "system" fn Java_com_n3on_rusttok_RustBridge_getInjectJs(
     let js = r#"(function(){
         if (window.__rusttokInjected) return;
         window.__rusttokInjected = true;
-        const hideOpenApp = () => {
+        const cleanDom = () => {
+            // 1. Hide "Open in TikTok App" banners
             document.querySelectorAll('[class*="BottomOpenApp"],[class*="DivOpenApp"],[data-e2e="bottom-open-app"],[id*="open-app"]').forEach(el => {
                 el.style.display = 'none';
             });
+            // 2. Hide Shop & LIVE nav clutter while preserving Profile, Repost, Story, Comments
+            document.querySelectorAll('[data-e2e="nav-live"],[data-e2e="nav-shop"],a[href^="/live"],a[href*="/shop"]').forEach(el => {
+                el.style.display = 'none';
+            });
+            // 3. Hide Sponsored / Ad feed cards and pause their videos
+            document.querySelectorAll('[data-e2e="ad-badge"],[class*="AdBadge"],[class*="Sponsored"]').forEach(badge => {
+                const card = badge.closest('[data-e2e="recommend-list-item-container"],article,div[class*="DivItemContainer"]');
+                if (card && card.style.display !== 'none') {
+                    card.querySelectorAll('video').forEach(v => { try { v.pause(); } catch(e){} });
+                    card.style.display = 'none';
+                }
+            });
         };
-        const obs = new MutationObserver(hideOpenApp);
+        const obs = new MutationObserver(cleanDom);
         if (document.body) obs.observe(document.body, { childList: true, subtree: true });
-        hideOpenApp();
+        cleanDom();
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 document.querySelectorAll('video').forEach(v => { try { v.pause(); } catch(e){} });
