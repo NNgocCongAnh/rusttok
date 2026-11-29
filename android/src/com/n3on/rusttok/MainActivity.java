@@ -77,15 +77,30 @@ public class MainActivity extends Activity {
                 pop.setWebViewClient(new WebViewClient() {
                     @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
                         Uri u = r.getUrl();
-                        return u != null && !RustBridge.isAllowedNavigation(u.toString());
+                        if (u == null) return false;
+                        String s = u.toString();
+                        if (!RustBridge.isAllowedNavigation(s)) return true;
+                        if (s.startsWith("https://www.tiktok.com/") && (s.contains("code=") || s.contains("/foryou"))) {
+                            CookieManager.getInstance().flush();
+                            if (dlg.isShowing()) dlg.dismiss();
+                            webView.loadUrl(s);
+                            return true;
+                        }
+                        return false;
                     }
-                    @Override public void onPageFinished(WebView w, String url) { CookieManager.getInstance().flush(); }
+                    @Override public void onPageFinished(WebView w, String url) {
+                        CookieManager.getInstance().flush();
+                    }
                 });
                 pop.setWebChromeClient(new WebChromeClient() {
                     @Override public void onCloseWindow(WebView w) {
                         CookieManager.getInstance().flush();
                         if (dlg.isShowing()) dlg.dismiss();
                         w.destroy();
+                        webView.postDelayed(() -> {
+                            String cur = webView.getUrl();
+                            if (cur != null && cur.contains("/login")) webView.reload();
+                        }, 500);
                     }
                 });
                 dlg.setOnDismissListener(x -> pop.destroy());
@@ -115,6 +130,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setUserAgentString(RustBridge.getUserAgent());
     }
 
