@@ -1,0 +1,91 @@
+name: Build and Release RustTok APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Rust (armv7-linux-androideabi)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-linux-androideabi
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-33 build-tools;35.0.0 ndk;26.3.11579264'
+
+      - name: Build RustTok APK
+        run: |
+          set -e
+          SDK="$ANDROID_HOME"
+          BUILD_TOOLS="$SDK/build-tools/35.0.0"
+          PLATFORM_JAR="$SDK/platforms/android-33/android.jar"
+          NDK_BIN="$SDK/ndk/26.3.11579264/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          mkdir -p build/classes build/dex build/res_compiled build/lib/armeabi-v7a
+
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$NDK_BIN/armv7a-linux-androideabi26-clang"
+          export CC_armv7_linux_androideabi="$NDK_BIN/armv7a-linux-androideabi26-clang"
+          export AR_armv7_linux_androideabi="$NDK_BIN/llvm-ar"
+
+          (cd rust && cargo build --release --target armv7-linux-androideabi)
+          cp rust/target/armv7-linux-androideabi/release/librusttok.so build/lib/armeabi-v7a/librusttok.so
+
+          "$BUILD_TOOLS/aapt2" compile --dir android/res -o build/res_compiled/res.zip
+          "$BUILD_TOOLS/aapt2" link -o build/unaligned.apk \
+            -I "$PLATFORM_JAR" \
+            --manifest android/AndroidManifest.xml \
+            --auto-add-overlay \
+            -R build/res_compiled/res.zip \
+            --min-sdk-version 26 --target-sdk-version 33
+
+          javac --release 11 -classpath "$PLATFORM_JAR" -d build/classes \
+            android/src/com/n3on/rusttok/RustBridge.java \
+            android/src/com/n3on/rusttok/MainActivity.java
+
+          java -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 \
+            --release --min-api 26 --lib "$PLATFORM_JAR" --output build/dex \
+            build/classes/com/n3on/rusttok/*.class
+
+          python3 -c "
+          import zipfile
+          with zipfile.ZipFile('build/unaligned.apk', 'a') as z:
+              z.write('build/dex/classes.dex', 'classes.dex', compress_type=zipfile.ZIP_DEFLATED)
+              z.write('build/lib/armeabi-v7a/librusttok.so', 'lib/armeabi-v7a/librusttok.so', compress_type=zipfile.ZIP_STORED)
+          "
+
+          "$BUILD_TOOLS/zipalign" -p -f 4 build/unaligned.apk build/aligned.apk
+          java -jar "$BUILD_TOOLS/lib/apksigner.jar" sign \
+            --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
+            --out rusttok.apk build/aligned.apk
+
+      - name: Extract versionName
+        id: ver
+        run: |
+          VER=$(grep -oP 'android:versionName="\K[^"]+' android/AndroidManifest.xml)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: RustTok v${{ steps.ver.outputs.version }}
+          files: rusttok.apk
+          generate_release_notes: true
